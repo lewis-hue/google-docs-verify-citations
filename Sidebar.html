@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <base target="_top">
+  <style>
+    :root {
+      --bg: #ffffff;
+      --surface: #f8f9fa;
+      --border: #dadce0;
+      --text: #202124;
+      --muted: #5f6368;
+      --primary: #1a73e8;
+      --primary-hover: #1558b0;
+      --ok-bg: #e6f4ea;
+      --ok-fg: #137333;
+      --err-bg: #fce8e6;
+      --err-fg: #c5221f;
+      --warn-bg: #fef7e0;
+      --warn-fg: #b06000;
+    }
+
+    body {
+      margin: 0;
+      padding: 14px;
+      font-family: "Google Sans", Roboto, Arial, sans-serif;
+      font-size: 13px;
+      color: var(--text);
+      background: var(--bg);
+      line-height: 1.45;
+    }
+
+    h1 {
+      font-size: 15px;
+      margin: 0 0 4px 0;
+    }
+
+    .subtitle {
+      color: var(--muted);
+      font-size: 12px;
+      margin: 0 0 12px 0;
+    }
+
+    .actions {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+
+    button {
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 7px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    button.primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #ffffff;
+    }
+
+    button.primary:hover {
+      background: var(--primary-hover);
+    }
+
+    button:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+
+    .summary {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+
+    .pill {
+      padding: 3px 8px;
+      border-radius: 12px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .pill-ok { background: var(--ok-bg); color: var(--ok-fg); }
+    .pill-err { background: var(--err-bg); color: var(--err-fg); }
+    .pill-warn { background: var(--warn-bg); color: var(--warn-fg); }
+
+    .status-box {
+      padding: 10px;
+      border-radius: 6px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+
+    .card {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      margin-bottom: 10px;
+      background: var(--surface);
+    }
+
+    .card.not_found { border-left: 3px solid var(--err-fg); }
+    .card.retracted { border-left: 3px solid var(--warn-fg); }
+    .card.verified { border-left: 3px solid var(--ok-fg); }
+
+    .card-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 6px;
+    }
+
+    .source {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .doi {
+      font-family: monospace;
+      font-size: 11px;
+      word-break: break-all;
+      color: var(--primary);
+      text-decoration: none;
+      display: block;
+      margin-bottom: 4px;
+    }
+
+    .title {
+      font-weight: 600;
+      margin-bottom: 3px;
+    }
+
+    .meta {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .footer {
+      margin-top: 14px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .footer a {
+      color: var(--primary);
+      text-decoration: none;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <h1>THE EYE Citation Verifier</h1>
+  <p class="subtitle">Live Crossref + OpenAlex DOI check for your Google Doc.</p>
+
+  <div class="actions">
+    <button id="scanBtn" class="primary" onclick="runVerification()">Verify DOIs</button>
+    <button id="highlightBtn" onclick="highlightBroken()" disabled>Highlight broken</button>
+  </div>
+
+  <div id="summary" class="summary"></div>
+  <div id="status" class="status-box">Click "Verify DOIs" to scan the document body and footnotes.</div>
+  <div id="results"></div>
+
+  <div class="footer">
+    Need author/year mismatch checks or PDF page-level receipts?
+    <a href="https://app.anagumai.com/free-tools/citation-verifier" target="_blank" rel="noopener noreferrer">
+      Open THE EYE Free Citation Verifier
+    </a>
+  </div>
+
+  <script>
+    var lastBrokenDois = [];
+
+    function setBusy(busy, message) {
+      document.getElementById("scanBtn").disabled = busy;
+      document.getElementById("status").textContent = message;
+      document.getElementById("status").style.display = message ? "block" : "none";
+    }
+
+    function runVerification() {
+      document.getElementById("results").textContent = "";
+      document.getElementById("summary").textContent = "";
+      document.getElementById("highlightBtn").disabled = true;
+      lastBrokenDois = [];
+      setBusy(true, "Scanning document and querying Crossref and OpenAlex...");
+
+      google.script.run
+        .withSuccessHandler(renderReport)
+        .withFailureHandler(function (err) {
+          setBusy(false, "Error: " + (err && err.message ? err.message : String(err)));
+        })
+        .verifyDocumentDois();
+    }
+
+    function createEl(tag, cls, text) {
+      var el = document.createElement(tag);
+      if (cls) el.className = cls;
+      if (text !== undefined) el.textContent = text;
+      return el;
+    }
+
+    function renderReport(payload) {
+      document.getElementById("scanBtn").disabled = false;
+      var results = (payload && payload.results) || [];
+      if (results.length === 0) {
+        setBusy(false, "No DOIs found in this document.");
+        return;
+      }
+
+      setBusy(false, "");
+
+      var ok = 0;
+      var missing = 0;
+      var retracted = 0;
+      lastBrokenDois = [];
+
+      var list = document.getElementById("results");
+      list.textContent = "";
+
+      for (var i = 0; i < results.length; i++) {
+        var item = results[i];
+        if (item.status === "verified") ok++;
+        else if (item.status === "not_found") {
+          missing++;
+          lastBrokenDois.push(item.doi);
+        } else if (item.status === "retracted") {
+          retracted++;
+          lastBrokenDois.push(item.doi);
+        }
+
+        var card = createEl("div", "card " + item.status);
+        var top = createEl("div", "card-top");
+        var badgeCls = item.status === "verified" ? "pill pill-ok" : (item.status === "retracted" ? "pill pill-warn" : "pill pill-err");
+        var badgeText = item.status === "verified" ? "Verified" : (item.status === "retracted" ? "Retracted" : (item.status === "not_found" ? "Not found" : "Error"));
+        top.appendChild(createEl("span", badgeCls, badgeText));
+        top.appendChild(createEl("span", "source", item.source || ""));
+        card.appendChild(top);
+
+        var link = createEl("a", "doi", item.doi);
+        link.href = item.url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        card.appendChild(link);
+
+        card.appendChild(createEl("div", "title", item.title || ""));
+        var meta = [item.authors, item.year, item.venue].filter(Boolean).join(" | ");
+        if (meta) {
+          card.appendChild(createEl("div", "meta", meta));
+        }
+        list.appendChild(card);
+      }
+
+      var summary = document.getElementById("summary");
+      summary.textContent = "";
+      summary.appendChild(createEl("span", "pill pill-ok", ok + " Verified"));
+      summary.appendChild(createEl("span", "pill pill-err", missing + " Not found"));
+      if (retracted > 0) {
+        summary.appendChild(createEl("span", "pill pill-warn", retracted + " Retracted"));
+      }
+
+      document.getElementById("highlightBtn").disabled = lastBrokenDois.length === 0;
+    }
+
+    function highlightBroken() {
+      if (lastBrokenDois.length === 0) return;
+      document.getElementById("highlightBtn").disabled = true;
+      setBusy(true, "Highlighting unverified DOIs in the document...");
+
+      google.script.run
+        .withSuccessHandler(function (count) {
+          setBusy(false, "Highlighted " + count + " occurrence(s) in light red.");
+          document.getElementById("highlightBtn").disabled = false;
+        })
+        .withFailureHandler(function (err) {
+          setBusy(false, "Highlight error: " + (err && err.message ? err.message : String(err)));
+          document.getElementById("highlightBtn").disabled = false;
+        })
+        .highlightUnverifiedDois(lastBrokenDois);
+    }
+
+    runVerification();
+  </script>
+</body>
+</html>
